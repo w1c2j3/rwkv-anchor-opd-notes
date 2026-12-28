@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RWKV-AnchorOPD：面向长程可验证任务的结果锚定、保号特权在线蒸馏</title>
+  <meta name="description" content="RWKV-AnchorOPD 设计笔记：剖析盲态在线教师蒸馏在长程可验证任务中的错配根因，提出特权差分去偏、轨内分角色零均值守恒与严格保号调制三条数学不变量，以及已合入 rwkv_lightning_cuda PR #101 的开源底层算子预览。">
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --card-bg: #ffffff;
+      --highlight-bg: #eff6ff;
+      --fg: #0f172a;
+      --fg-muted: #475569;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --accent: #2563eb;
+      --accent-strong: #1d4ed8;
+      --accent-soft: #dbeafe;
+      --badge-soft: #eef2ff;
+      --badge-muted: #f1f5f9;
+      --code-bg: #f1f5f9;
+      --code-fg: #0f172a;
+      --table-stripe: #f8fafc;
+      --table-hover: #f1f5f9;
+      --callout-bg: #eff6ff;
+      --callout-border: #2563eb;
+      --warn-bg: #fffbeb;
+      --warn-border: #d97706;
+      --ok-bg: #ecfdf5;
+      --ok-border: #059669;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --card-bg: #162033;
+      --highlight-bg: #172554;
+      --fg: #e2e8f0;
+      --fg-muted: #94a3b8;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --accent: #60a5fa;
+      --accent-strong: #93c5fd;
+      --accent-soft: #1e3a8a;
+      --badge-soft: #1e293b;
+      --badge-muted: #1e293b;
+      --code-bg: #1e293b;
+      --code-fg: #f8fafc;
+      --table-stripe: #131c2e;
+      --table-hover: #1e293b;
+      --callout-bg: rgba(37, 99, 235, 0.14);
+      --callout-border: #60a5fa;
+      --warn-bg: rgba(217, 119, 6, 0.14);
+      --warn-border: #fbbf24;
+      --ok-bg: rgba(5, 150, 105, 0.14);
+      --ok-border: #34d399;
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.28);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.78;
+      font-size: 15.5px;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--fg);
+    }
+    .brand-tag {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--badge-soft);
+      color: var(--accent);
+      border: 1px solid var(--border);
+    }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .btn {
+      font: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--fg);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn:hover { background: var(--table-hover); border-color: var(--accent); text-decoration: none; }
+    .layout {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 28px 24px 72px;
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      gap: 36px;
+      align-items: start;
+    }
+    .sidebar {
+      position: sticky;
+      top: 76px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 14px;
+      box-shadow: var(--shadow);
+    }
+    .toc-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--fg-muted);
+      margin: 0 0 10px 8px;
+    }
+    #toc-desktop { list-style: none; margin: 0; padding: 0; }
+    #toc-desktop li { margin: 2px 0; }
+    #toc-desktop a {
+      display: block;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      color: var(--fg-muted);
+      transition: background 0.15s, color 0.15s;
+    }
+    #toc-desktop a:hover { background: var(--table-hover); color: var(--fg); text-decoration: none; }
+    #toc-desktop a.active { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+    #toc-desktop li.sub a { padding-left: 22px; font-size: 12.8px; }
+    main {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 40px 48px 44px;
+      box-shadow: var(--shadow);
+      min-width: 0;
+    }
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--badge-muted);
+      color: var(--fg-muted);
+      border: 1px solid var(--border);
+    }
+    .pill.accent {
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      border-color: transparent;
+    }
+    h1 {
+      font-size: 30px;
+      line-height: 1.3;
+      margin: 0 0 18px;
+      letter-spacing: -0.02em;
+    }
+    h2 {
+      font-size: 21px;
+      line-height: 1.35;
+      margin: 40px 0 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      scroll-margin-top: 84px;
+    }
+    h3 {
+      font-size: 17px;
+      line-height: 1.4;
+      margin: 26px 0 10px;
+      scroll-margin-top: 84px;
+    }
+    p { margin: 12px 0; }
+    ul, ol { margin: 10px 0 14px; padding-left: 22px; }
+    li { margin: 6px 0; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--code-bg);
+      color: var(--code-fg);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    .callout {
+      border-left: 4px solid var(--callout-border);
+      background: var(--callout-bg);
+      padding: 14px 18px;
+      border-radius: 0 10px 10px 0;
+      margin: 18px 0;
+      font-size: 14.6px;
+    }
+    .callout.warn {
+      border-left-color: var(--warn-border);
+      background: var(--warn-bg);
+    }
+    .callout.ok {
+      border-left-color: var(--ok-border);
+      background: var(--ok-bg);
+    }
+    .math-block {
+      background: var(--table-stripe);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+      margin: 16px 0;
+      text-align: center;
+      font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
+      font-size: 17px;
+      overflow-x: auto;
+      line-height: 1.9;
+    }
+    .math-sub {
+      display: block;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 13px;
+      color: var(--fg-muted);
+      margin-top: 6px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin: 18px 0;
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .card-num {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .card h4 { margin: 0 0 8px; font-size: 15.5px; }
+    .card p { margin: 0; font-size: 13.8px; color: var(--fg-muted); line-height: 1.65; }
+    .table-wrap { overflow-x: auto; margin: 16px 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--table-stripe);
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    tr:nth-child(even) td { background: var(--table-stripe); }
+    .diagram-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--table-stripe);
+      padding: 18px 14px 12px;
+      margin: 20px 0;
+      overflow-x: auto;
+    }
+    .diagram-caption {
+      text-align: center;
+      font-size: 13px;
+      color: var(--fg-muted);
+      margin-top: 8px;
+    }
+    .roadmap { list-style: none; padding-left: 4px; }
+    .roadmap li {
+      position: relative;
+      padding-left: 26px;
+      margin: 10px 0;
+    }
+    .roadmap li::before {
+      content: "☐";
+      position: absolute;
+      left: 0;
+      top: 0;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    footer {
+      margin-top: 46px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13.5px;
+      color: var(--fg-muted);
+    }
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; padding: 18px 14px 48px; }
+      .sidebar { display: none; }
+      main { padding: 26px 20px 32px; }
+      .grid-3 { grid-template-columns: 1fr; }
+      h1 { font-size: 24px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span>RWKV-AnchorOPD</span>
+        <span class="brand-tag">Design Note · Preview</span>
+      </div>
+      <div class="top-actions">
+        <a class="btn" href="https://github.com/Alic-Li/rwkv_lightning_cuda/pull/101" target="_blank" rel="noopener">PR #101 开源算子</a>
+        <a class="btn" href="https://github.com/w1c2j3/rwkv-anchor-opd-notes" target="_blank" rel="noopener">GitHub</a>
+        <button class="btn" id="theme-toggle" type="button">切换深色</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="toc-title">目录</div>
+      <ul id="toc-desktop">
+        <li><a href="#sec-0">0. 一页核心摘要</a></li>
+        <li><a href="#sec-1">1. 盲态在线蒸馏为何失效</a></li>
+        <li><a href="#sec-2">2. 三条核心数学不变量</a></li>
+        <li class="sub"><a href="#sec-2-1">2.1 特权差分去偏 (PMI)</a></li>
+        <li class="sub"><a href="#sec-2-2">2.2 轨内分角色零均值守恒</a></li>
+        <li class="sub"><a href="#sec-2-3">2.3 结果锚定与严格保号</a></li>
+        <li><a href="#sec-3">3. 为何对 RWKV 尤为关键</a></li>
+        <li><a href="#sec-4">4. 开源底层算子落地</a></li>
+        <li><a href="#sec-5">5. 边界声明与公开路线图</a></li>
+      </ul>
+    </aside>
+
+    <main>
+      <div class="hero-meta">
+        <span class="pill accent">Design Note &amp; Operator Preview</span>
+        <span class="pill">发布日期：2026-12-28</span>
+        <span class="pill">RWKV 长程后训练方法研究</span>
+      </div>
+
+      <h1>RWKV-AnchorOPD：面向长程可验证任务的结果锚定、保号特权在线蒸馏</h1>
+
+      <div class="callout warn">
+        <strong>发布边界说明：</strong>本文只公开 <code>RWKV-AnchorOPD</code> 的核心问题诊断、数学不变量设计以及已合入开源 <code>rwkv_lightning_cuda</code> 主线的底层训练算子接口，<strong>暂不包含具体模型配方、数据工程细节或最终基准榜单</strong>。相关系统验证仍在持续打磨，待全部关键问题彻底收敛并取得稳健、可复现的完整成果后，再发布正式技术报告与评测结果。
+      </div>
+
+      <h2 id="sec-0">0. 一页核心摘要（Executive Summary）</h2>
+      <p>
+        在多步推理与长程可验证任务（例如复杂代码修改、多轮环境交互与自检纠错）的后训练中，如何给数千 token 的长轨迹分配既精准又稳健的信用权重，一直是核心难题：
+      </p>
+      <ul>
+        <li><strong>纯结果级稀疏监督太“粗”</strong>：一条十几轮、数千 token 的轨迹只拿到一个终局结果标量，关键决策步与常规铺垫分摊完全相同的权重，信噪比低、收敛缓慢。</li>
+        <li><strong>盲态在线教师蒸馏太“偏”</strong>：直接引入更强的教师模型对学生轨迹逐 token 打分时，若教师看不到事后验证结果，其输出的本质上是“教师自身文风先验”，而非“对当前探索正确性的判断”——直接叠加到优化目标里极易引发方向漂移，甚至翻转原本正确的终局方向。</li>
+      </ul>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-num">Invariant 01</div>
+          <h4>特权差分去偏</h4>
+          <p>用同一教师在「特权视角 − 盲态视角」下的对数概率差（PMI）自然抵消教师风格先验，仅保留与解题正确性相关的净信息增益。</p>
+        </div>
+        <div class="card">
+          <div class="card-num">Invariant 02</div>
+          <h4>轨内分角色零均值</h4>
+          <p>在单条轨迹内部按语义角色独立标准化并重中心化，结构/格式 token 强制中性，严格保证整轨净梯度质量守恒。</p>
+        </div>
+        <div class="card">
+          <div class="card-num">Invariant 03</div>
+          <h4>结果锚定与严格保号</h4>
+          <p>以严格正值的有界乘法因子调制外层结果锚点：成功轨迹局部永不变负，失败轨迹局部永不变正，&lambda; = 0 时精确退化为基线。</p>
+        </div>
+      </div>
+
+      <h2 id="sec-1">1. 问题起点：为什么“盲态在线教师蒸馏”容易适得其反？</h2>
+      <p>
+        设学生在多步可验证任务中生成了一条轨迹 &tau; = (x<sub>1</sub>, x<sub>2</sub>, &hellip;, x<sub>T</sub>)，经外部可验证器判定后得到一个轨迹级结果锚点 A<sup>out</sup> &isin; &#8477;（成功为正，失败为负）。我们的目标是为每个位置 t 分配逐 token 的有效训练权重 w<sub>t</sub>。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>方案</th>
+              <th>信用分配粒度</th>
+              <th>抗教师风格偏置</th>
+              <th>终局结果方向保真</th>
+              <th>轨迹净权重守恒</th>
+              <th>核心隐患</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>纯终局标量分配</strong><br><code>w_t = A_out</code></td>
+              <td>粗（整轨相同）</td>
+              <td>天然免疫</td>
+              <td>严格保证</td>
+              <td>天然守恒</td>
+              <td>长轨迹中关键决策与冗余铺垫拿同等权重，梯度方差高</td>
+            </tr>
+            <tr>
+              <td><strong>盲态在线教师蒸馏</strong><br>直接加权 <code>log P_T(x_t|h_t)</code></td>
+              <td>细（逐 token）</td>
+              <td><strong>脆弱</strong></td>
+              <td><strong>易被破坏</strong></td>
+              <td><strong>不守恒</strong></td>
+              <td>教师用风格先验覆盖正确探索，易触发局部变号与分布漂移</td>
+            </tr>
+            <tr>
+              <td><strong><code>RWKV-AnchorOPD</code></strong><br>结果锚定 + 保号特权 PMI</td>
+              <td><strong>细（逐 token）</strong></td>
+              <td><strong>差分抵消</strong></td>
+              <td><strong>严格保号</strong></td>
+              <td><strong>轨内零均值守恒</strong></td>
+              <td>面向可构造事后参考上下文 z 的可验证任务</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>盲态教师错配（Blind-Teacher Mismatch）的两个根因</h3>
+      <ol>
+        <li><strong>风格先验掩盖正确性信号</strong>：即便学生的解题路径完全正确并通过全部验证，只要措辞节奏、思考展开或动作顺序不同于教师的默认偏好，盲态教师仍会给出很低的条件对数概率。直接以此作为惩罚，会驱使学生放弃原本正确的探索去迎合表面文风。</li>
+        <li><strong>局部符号翻转破坏可验证锚点</strong>：在非保号的加性组合（如 <code>w_t = A_out + &lambda;&middot;s_t</code>）下，成功轨迹（A<sup>out</sup> &gt; 0）里局部偏离教师偏好的关键探索可能被翻成负权重，而失败轨迹（A<sup>out</sup> &lt; 0）里措辞流畅却跑偏方向的内容可能被翻成正权重，直接污染优化方向。</li>
+      </ol>
+
+      <h2 id="sec-2">2. 核心设计：<code>RWKV-AnchorOPD</code> 的三条数学不变量</h2>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 880 260" width="100%" height="auto" role="img" aria-label="RWKV-AnchorOPD 架构与信号流示意图">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+            </marker>
+          </defs>
+          <!-- Inputs -->
+          <rect x="16" y="34" width="166" height="58" rx="10" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+          <text x="99" y="58" text-anchor="middle" font-size="13" font-weight="700" fill="var(--fg)">学生轨迹 (h_t, x_t)</text>
+          <text x="99" y="77" text-anchor="middle" font-size="11.5" fill="var(--fg-muted)">多步在策略生成序列</text>
+
+          <rect x="16" y="114" width="166" height="50" rx="10" fill="var(--callout-bg)" stroke="#2563eb" stroke-width="1.4"/>
+          <text x="99" y="137" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--fg)">事后参考上下文 z</text>
+          <text x="99" y="154" text-anchor="middle" font-size="11" fill="var(--fg-muted)">仅特权视角可见</text>
+
+          <rect x="16" y="190" width="166" height="54" rx="10" fill="var(--ok-bg)" stroke="#059669" stroke-width="1.4"/>
+          <text x="99" y="213" text-anchor="middle" font-size="13" font-weight="700" fill="var(--fg)">结果锚点 A_out</text>
+          <text x="99" y="232" text-anchor="middle" font-size="11" fill="var(--fg-muted)">成功 &gt; 0 / 失败 &lt; 0</text>
+
+          <!-- Dual Teacher -->
+          <rect x="226" y="22" width="186" height="52" rx="10" fill="var(--surface)" stroke="#2563eb" stroke-width="1.4"/>
+          <text x="319" y="45" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--fg)">特权视角教师</text>
+          <text x="319" y="63" text-anchor="middle" font-size="11.5" fill="var(--fg-muted)">log P_T(x_t | h_t, z)</text>
+
+          <rect x="226" y="92" width="186" height="52" rx="10" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+          <text x="319" y="115" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--fg)">盲态视角教师</text>
+          <text x="319" y="133" text-anchor="middle" font-size="11.5" fill="var(--fg-muted)">log P_T(x_t | h_t)</text>
+
+          <!-- PMI & Z-norm -->
+          <rect x="454" y="40" width="182" height="86" rx="10" fill="var(--callout-bg)" stroke="#2563eb" stroke-width="1.5"/>
+          <text x="545" y="64" text-anchor="middle" font-size="13" font-weight="700" fill="var(--fg)">1. 差分去偏 + 2. 零均值</text>
+          <text x="545" y="84" text-anchor="middle" font-size="11.5" fill="var(--fg-muted)">PMI_t = log P_priv - log P_blind</text>
+          <text x="545" y="103" text-anchor="middle" font-size="11" fill="var(--fg-muted)">轨内分角色重中心化 (Σz̄ = 0)</text>
+          <text x="545" y="119" text-anchor="middle" font-size="10.8" fill="var(--fg-muted)">结构 token 严格中性 (m_t = 1)</text>
+
+          <!-- Sign preserving modulation -->
+          <rect x="678" y="84" width="186" height="122" rx="12" fill="var(--surface)" stroke="#059669" stroke-width="1.8"/>
+          <text x="771" y="110" text-anchor="middle" font-size="13" font-weight="700" fill="var(--fg)">3. 保号乘法调制</text>
+          <text x="771" y="132" text-anchor="middle" font-size="11.8" fill="var(--fg)">m_t = clip(1 ± λ·z̄_t, α_min, α_max)</text>
+          <text x="771" y="156" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2563eb">w_t = m_t · A_out</text>
+          <text x="771" y="178" text-anchor="middle" font-size="10.8" fill="var(--fg-muted)">sign(w_t) ≡ sign(A_out)</text>
+          <text x="771" y="195" text-anchor="middle" font-size="10.8" fill="var(--fg-muted)">λ = 0 时精确退化为基线</text>
+
+          <!-- Arrows -->
+          <line x1="182" y1="54" x2="224" y2="46" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <line x1="182" y1="74" x2="224" y2="112" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <line x1="182" y1="136" x2="224" y2="62" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+          <line x1="412" y1="48" x2="452" y2="70" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <line x1="412" y1="118" x2="452" y2="96" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <line x1="636" y1="84" x2="676" y2="122" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <path d="M 182 217 L 630 217 L 676 176" fill="none" stroke="#059669" stroke-width="1.6" marker-end="url(#arrow)"/>
+        </svg>
+        <div class="diagram-caption">图 1：RWKV-AnchorOPD 信号流——特权差分抵消教师风格偏置，轨内零均值守恒净梯度质量，乘法调制严格守住终局结果符号。</div>
+      </div>
+
+      <h3 id="sec-2-1">2.1 不变量一：特权差分去偏（Privileged PMI）</h3>
+      <p>
+        给定同一教师模型 T、学生前缀 h<sub>t</sub> 以及仅在事后可见的参考上下文 z，我们放弃教师的绝对概率，转而计算教师在引入 z 前后的逐点条件对数概率增量：
+      </p>
+      <div class="math-block">
+        PMI<sub>t</sub> = log P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>, z) &minus; log P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>)
+        <span class="math-sub">对原始信号施加对称截断：p&#770;<sub>t</sub> = clip(PMI<sub>t</sub>, &minus;c<sub>pmi</sub>, +c<sub>pmi</sub>)</span>
+      </div>
+      <ul>
+        <li><strong>常规语言与模板 token</strong>：是否提供 z 几乎不改变教师概率，PMI<sub>t</sub> &approx; 0，<strong>教师固有风格先验被自然抵消</strong>；</li>
+        <li><strong>关键正确洞察 / 动作</strong>：得知 z 的教师显著提高对 x<sub>t</sub> 的置信度，PMI<sub>t</sub> &gt; 0；</li>
+        <li><strong>偏航错误步骤</strong>：得知 z 的教师反而下调对 x<sub>t</sub> 的置信度，PMI<sub>t</sub> &lt; 0。</li>
+      </ul>
+
+      <h3 id="sec-2-2">2.2 不变量二：轨内分角色零均值守恒（Within-Trajectory Role-Wise Zero-Mean）</h3>
+      <p>
+        标准化必须严格在<strong>单条完整轨迹内部</strong>完成（长轨迹若被分段送入训练，需先通过统一 <code>episode_id</code> 聚合为整轨再统计），避免不同任务或长短轨迹互相污染；同时区分<strong>语义角色</strong>与<strong>结构中性位</strong>：
+      </p>
+      <ul>
+        <li><strong>结构中性化（<code>token_class = 0</code>）</strong>：格式分隔符、协议外壳等非决策 token 严格保持中性（调制因子 m<sub>t</sub> &equiv; 1），杜绝把蒸馏波动注入语法骨架；</li>
+        <li><strong>分角色标准化 + 截断后重中心化</strong>：对单条轨迹内每一有效语义角色 S<sub>c</sub>（样本不足阈值时回退至整轨有效语义集合），使用受保护标准差 &sigma;&#771;<sub>c</sub> = max(&sigma;<sub>c</sub>, &sigma;<sub>min</sub>) 做标准化并截断至 [&minus;z<sub>clip</sub>, +z<sub>clip</sub>]，随后在组内再做一次重中心化：</li>
+      </ul>
+      <div class="math-block">
+        z&#771;<sub>t</sub> = clip((p&#770;<sub>t</sub> &minus; &mu;<sub>c</sub>) / &sigma;&#771;<sub>c</sub>, &minus;z<sub>clip</sub>, +z<sub>clip</sub>), &emsp; z&#772;<sub>t</sub> = z&#771;<sub>t</sub> &minus; (1 / |S<sub>c</sub>|) &Sigma;<sub>j &isin; S<sub>c</sub></sub> z&#771;<sub>j</sub>
+        <span class="math-sub">即使原始分布严重偏态并触发截断，重中心化仍严格保证 &Sigma;<sub>t &isin; S<sub>c</sub></sub> z&#772;<sub>t</sub> = 0</span>
+      </div>
+
+      <h3 id="sec-2-3">2.3 不变量三：结果锚定与严格保号调制（Outcome-Anchored Sign-Preserving Modulation）</h3>
+      <p>
+        将零均值信号 z&#772;<sub>t</sub> 以严格正值的有界乘法调制器作用在外层可验证结果锚点 A<sup>out</sup> 上，并随 A<sup>out</sup> 符号对称取反（其中 0 &lt; &alpha;<sub>min</sub> &le; 1 &le; &alpha;<sub>max</sub>, &lambda; &ge; 0）：
+      </p>
+      <div class="math-block">
+        m<sub>t</sub> = clip(1 + sgn(A<sup>out</sup>) &middot; &lambda; &middot; z&#772;<sub>t</sub>, &alpha;<sub>min</sub>, &alpha;<sub>max</sub>), &emsp; w<sub>t</sub> = m<sub>t</sub> &middot; A<sup>out</sup>
+        <span class="math-sub">中性位置或 A<sup>out</sup> = 0 时固定 m<sub>t</sub> = 1</span>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>轨迹终局</th>
+              <th>Token 特权 PMI 表现</th>
+              <th>调制因子 m<sub>t</sub></th>
+              <th>实际优化语义</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>成功轨迹</strong> (A<sup>out</sup> &gt; 0)</td>
+              <td>高 PMI (z&#772;<sub>t</sub> &gt; 0，关键做对步骤)</td>
+              <td><code>(1, &alpha;_max]</code></td>
+              <td><strong>加倍强化</strong>真正促成通关的决策点</td>
+            </tr>
+            <tr>
+              <td><strong>成功轨迹</strong> (A<sup>out</sup> &gt; 0)</td>
+              <td>低 PMI (z&#772;<sub>t</sub> &lt; 0，弯路或冗余)</td>
+              <td><code>[&alpha;_min, 1)</code></td>
+              <td><strong>适度降权</strong>，但仍严格为正，绝不惩罚成功轨迹</td>
+            </tr>
+            <tr>
+              <td><strong>失败轨迹</strong> (A<sup>out</sup> &lt; 0)</td>
+              <td>低 PMI (z&#772;<sub>t</sub> &lt; 0，导致跑偏的错误)</td>
+              <td><code>(1, &alpha;_max]</code></td>
+              <td><strong>加重抑制</strong>导致失败的核心失误点</td>
+            </tr>
+            <tr>
+              <td><strong>失败轨迹</strong> (A<sup>out</sup> &lt; 0)</td>
+              <td>高 PMI (z&#772;<sub>t</sub> &gt; 0，局部合理铺垫)</td>
+              <td><code>[&alpha;_min, 1)</code></td>
+              <td><strong>减轻误杀</strong>，但仍严格为负，绝不强化失败轨迹</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout ok">
+        <strong>四条硬性数学保证：</strong>
+        (1) <strong>零符号翻转</strong>：&alpha;<sub>min</sub> &gt; 0 保证任意位置恒有 sign(w<sub>t</sub>) &equiv; sign(A<sup>out</sup>)；
+        (2) <strong>净梯度守恒</strong>：未触边界时整轨权重和与基线严格一致；
+        (3) <strong>精确零退化</strong>：&lambda; = 0 时逐 token 精确还原为未调制基线；
+        (4) <strong>有界鲁棒</strong>：离群点被双重限幅，无法触发梯度爆炸。
+      </div>
+
+      <h2 id="sec-3">3. 为什么这套性质对线性状态循环架构（RWKV）尤为关键？</h2>
+      <p>
+        与显式保存全部历史 KV 的架构不同，RWKV 等线性状态循环模型依赖固定维度的递归隐状态在长序列中持续演化记忆。在长程任务后训练中，这一结构特性放大了两类风险：
+      </p>
+      <ul>
+        <li><strong>非零均值偏移沿递归状态累积</strong>：后段 token 的梯度沿时间穿过隐状态连续反传，若蒸馏信号带有系统偏移或教师文风偏置，极易在长程更新中放大记忆动力学漂移；</li>
+        <li><strong>格式外壳污染代价更高</strong>：多步任务高度依赖稳定的格式边界与停机行为，若在结构分隔符上引入教师概率噪声，更容易诱发长程输出失稳。</li>
+      </ul>
+      <p>
+        <code>RWKV-AnchorOPD</code> 把外部教师知识严格约束在“语义决策点之间的零均值、保号相对重分配”子空间内，既提供细粒度方向信号，又最大程度守住线性循环隐状态的长期稳定性。
+      </p>
+
+      <h2 id="sec-4">4. 已开源的底层训练算子（<code>rwkv_lightning_cuda</code> PR #101）</h2>
+      <p>
+        为便于社区直接检验与复用上述数学原语，<code>RWKV-AnchorOPD</code> 的核心 C++ 算子已通过
+        <a href="https://github.com/Alic-Li/rwkv_lightning_cuda/pull/101" target="_blank" rel="noopener">Alic-Li/rwkv_lightning_cuda#101</a>
+        合入主线开源（跨平台多版本 CUDA CI 全绿）：
+      </p>
+      <ul>
+        <li><strong>后端无关核心实现</strong>：<code>include/rwkv/bf16_training/anchor_opd.hpp</code>，同时接入在线服务端训练接口（<code>POST /v1/train</code> 与 <code>/health</code>）及离线数据流训练器；</li>
+        <li><strong>公开扩展字段</strong>：支持传入 <code>teacher_pmi</code> 或成对 <code>teacher_priv_logprobs</code> + <code>teacher_blind_logprobs</code>（允许 <code>null</code> 标记中性位）、可选 <code>token_classes</code>（<code>0</code> / <code>null</code> 强制中性）与 <code>episode_id</code>（跨分段整轨聚合）；</li>
+        <li><strong>实时内置不变量诊断</strong>：响应直接透出 <code>active_tokens</code>、<code>neutral_tokens</code>、<code>max_zero_mean_residual</code>、<code>sign_violations</code>、<code>mean_factor</code>、上下限触边比例与 <code>pass_minus_fail_pmi</code>；</li>
+        <li><strong>自动化单测守护</strong>：<code>test/training/anchor_opd_test.cpp</code> 及配套 HTTP 端到端测试对极端偏态压力输入下的 <code>sign_violations == 0</code>、机器精度零均值残差（&lt; 10<sup>&minus;12</sup>）、中性位恒等不变、跨分段聚合与 &lambda; = 0 精确退化全部执行硬断言。</li>
+      </ul>
+
+      <h2 id="sec-5">5. 当前边界与后续公开计划（Roadmap）</h2>
+      <p>
+        我们选择在此时先公开<strong>核心方法思想与底层开源算子</strong>，而非仓促晒出阶段性中间榜单，是因为我们更希望在所有工程与泛化边界问题彻底打透之后，再拿出经得起复现检验的完整成果。下一阶段正式技术报告（Full Release）的发布门槛包括：
+      </p>
+      <ul class="roadmap">
+        <li><strong>全维度公开基准稳健突破</strong>：在统一透明协议下同时验证任务通过率、综合得分与长程执行稳定性；</li>
+        <li><strong>通用能力留存审计</strong>：确保定向后训练不以牺牲通用语言、代码与长上下文基础能力为代价；</li>
+        <li><strong>系统对照与敏感性消融</strong>：完整呈现“纯结果基线 vs 盲态教师蒸馏 vs <code>RWKV-AnchorOPD</code>”的同口径对比曲线与边界分析；</li>
+        <li><strong>完整复现材料整理</strong>：待所有问题彻底收敛、成果扎实后，发布正式报告与对应验证产物。</li>
+      </ul>
+
+      <footer>
+        <span>RWKV-AnchorOPD Design Note · 2026-12-28</span>
+        <span>
+          <a href="https://github.com/Alic-Li/rwkv_lightning_cuda/pull/101" target="_blank" rel="noopener">Lightning PR #101</a> ·
+          <a href="https://github.com/w1c2j3/rwkv-anchor-opd-notes" target="_blank" rel="noopener">GitHub Repository</a> ·
+          <a href="#">回到顶部 ↑</a>
+        </span>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const btn = document.getElementById("theme-toggle");
+      const saved = localStorage.getItem("theme");
+      const preferDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const apply = t => {
+        root.setAttribute("data-theme", t);
+        btn.textContent = t === "dark" ? "切换浅色" : "切换深色";
+      };
+      apply(saved || (preferDark ? "dark" : "light"));
+      btn.addEventListener("click", () => {
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        localStorage.setItem("theme", next);
+        apply(next);
+      });
+
+      const links = Array.from(document.querySelectorAll("#toc-desktop a"));
+      const headings = links.map(a => document.getElementById(a.getAttribute("href").slice(1))).filter(Boolean);
+      const obs = new IntersectionObserver(entries => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            links.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + e.target.id));
+          }
+        }
+      }, { rootMargin: "-76px 0px -70% 0px", threshold: 0 });
+      headings.forEach(h => obs.observe(h));
+    })();
+  </script>
+</body>
+</html>
