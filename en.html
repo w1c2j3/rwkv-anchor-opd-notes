@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RWKV-AnchorOPD: Outcome-Anchored, Sign-Preserving Privileged On-Policy Distillation</title>
+  <meta name="description" content="Design Note & Open-Source Operator Preview for RWKV-AnchorOPD: analyzing blind-teacher mismatch in long-horizon verifiable tasks and introducing three strict mathematical invariants—Privileged PMI debiasing, within-trajectory role-wise zero-mean conservation, and sign-preserving multiplicative modulation.">
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --card-bg: #ffffff;
+      --highlight-bg: #eff6ff;
+      --fg: #0f172a;
+      --fg-muted: #475569;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --accent: #2563eb;
+      --accent-strong: #1d4ed8;
+      --accent-soft: #dbeafe;
+      --badge-soft: #eef2ff;
+      --badge-muted: #f1f5f9;
+      --code-bg: #f1f5f9;
+      --code-fg: #0f172a;
+      --table-stripe: #f8fafc;
+      --table-hover: #f1f5f9;
+      --callout-bg: #eff6ff;
+      --callout-border: #2563eb;
+      --warn-bg: #fffbeb;
+      --warn-border: #d97706;
+      --ok-bg: #ecfdf5;
+      --ok-border: #059669;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --card-bg: #162033;
+      --highlight-bg: #172554;
+      --fg: #e2e8f0;
+      --fg-muted: #94a3b8;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --accent: #60a5fa;
+      --accent-strong: #93c5fd;
+      --accent-soft: #1e3a8a;
+      --badge-soft: #1e293b;
+      --badge-muted: #1e293b;
+      --code-bg: #1e293b;
+      --code-fg: #f8fafc;
+      --table-stripe: #131c2e;
+      --table-hover: #1e293b;
+      --callout-bg: rgba(37, 99, 235, 0.14);
+      --callout-border: #60a5fa;
+      --warn-bg: rgba(217, 119, 6, 0.14);
+      --warn-border: #fbbf24;
+      --ok-bg: rgba(5, 150, 105, 0.14);
+      --ok-border: #34d399;
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.28);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.72;
+      font-size: 15.5px;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--fg);
+    }
+    .brand-tag {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--badge-soft);
+      color: var(--accent);
+      border: 1px solid var(--border);
+    }
+    .top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      font: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--fg);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn:hover { background: var(--table-hover); border-color: var(--accent); text-decoration: none; }
+    .layout {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 28px 24px 72px;
+      display: grid;
+      grid-template-columns: 245px minmax(0, 1fr);
+      gap: 36px;
+      align-items: start;
+    }
+    .sidebar {
+      position: sticky;
+      top: 76px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 14px;
+      box-shadow: var(--shadow);
+    }
+    .toc-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--fg-muted);
+      margin: 0 0 10px 8px;
+    }
+    #toc-desktop { list-style: none; margin: 0; padding: 0; }
+    #toc-desktop li { margin: 2px 0; }
+    #toc-desktop a {
+      display: block;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 13.3px;
+      color: var(--fg-muted);
+      transition: background 0.15s, color 0.15s;
+    }
+    #toc-desktop a:hover { background: var(--table-hover); color: var(--fg); text-decoration: none; }
+    #toc-desktop a.active { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+    #toc-desktop li.sub a { padding-left: 22px; font-size: 12.6px; }
+    main {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 40px 48px 44px;
+      box-shadow: var(--shadow);
+      min-width: 0;
+    }
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--badge-muted);
+      color: var(--fg-muted);
+      border: 1px solid var(--border);
+    }
+    .pill.accent {
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      border-color: transparent;
+    }
+    h1 {
+      font-size: 29px;
+      line-height: 1.28;
+      margin: 0 0 18px;
+      letter-spacing: -0.02em;
+    }
+    h2 {
+      font-size: 20.5px;
+      line-height: 1.35;
+      margin: 40px 0 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      scroll-margin-top: 84px;
+    }
+    h3 {
+      font-size: 16.5px;
+      line-height: 1.4;
+      margin: 26px 0 10px;
+      scroll-margin-top: 84px;
+    }
+    p { margin: 12px 0; }
+    ul, ol { margin: 10px 0 14px; padding-left: 22px; }
+    li { margin: 6px 0; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--code-bg);
+      color: var(--code-fg);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    pre {
+      background: var(--code-bg);
+      color: var(--code-fg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    pre code { background: none; padding: 0; }
+    .callout {
+      border-left: 4px solid var(--callout-border);
+      background: var(--callout-bg);
+      padding: 14px 18px;
+      border-radius: 0 10px 10px 0;
+      margin: 18px 0;
+      font-size: 14.5px;
+    }
+    .callout.warn {
+      border-left-color: var(--warn-border);
+      background: var(--warn-bg);
+    }
+    .callout.ok {
+      border-left-color: var(--ok-border);
+      background: var(--ok-bg);
+    }
+    .math-block {
+      background: var(--table-stripe);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+      margin: 16px 0;
+      text-align: center;
+      font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
+      font-size: 17px;
+      overflow-x: auto;
+      line-height: 1.9;
+    }
+    .math-sub {
+      display: block;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 13px;
+      color: var(--fg-muted);
+      margin-top: 6px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin: 18px 0;
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .card-num {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .card h4 { margin: 0 0 8px; font-size: 15.5px; }
+    .card p { margin: 0; font-size: 13.7px; color: var(--fg-muted); line-height: 1.62; }
+    .table-wrap { overflow-x: auto; margin: 16px 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.8px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--table-stripe);
+      font-weight: 650;
+    }
+    tr:nth-child(even) td { background: var(--table-stripe); }
+    .diagram-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--table-stripe);
+      padding: 18px 14px 12px;
+      margin: 20px 0;
+      overflow-x: auto;
+    }
+    .diagram-caption {
+      text-align: center;
+      font-size: 13px;
+      color: var(--fg-muted);
+      margin-top: 8px;
+    }
+    .roadmap { list-style: none; padding-left: 4px; }
+    .roadmap li {
+      position: relative;
+      padding-left: 26px;
+      margin: 10px 0;
+    }
+    .roadmap li::before {
+      content: "☐";
+      position: absolute;
+      left: 0;
+      top: 0;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    footer {
+      margin-top: 46px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13.5px;
+      color: var(--fg-muted);
+    }
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; padding: 18px 14px 48px; }
+      .sidebar { display: none; }
+      main { padding: 26px 20px 32px; }
+      .grid-3 { grid-template-columns: 1fr; }
+      h1 { font-size: 23px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span>RWKV-AnchorOPD</span>
+        <span class="brand-tag">Design Note · Preview</span>
+      </div>
+      <div class="top-actions">
+        <a class="btn" href="./index.html">中文版</a>
+        <a class="btn" href="https://github.com/Alic-Li/rwkv_lightning_cuda/pull/101" target="_blank" rel="noopener">PR #101 Operator</a>
+        <a class="btn" href="https://github.com/w1c2j3/rwkv-anchor-opd-notes" target="_blank" rel="noopener">GitHub</a>
+        <button class="btn" id="theme-toggle" type="button">Dark Mode</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="toc-title">Contents</div>
+      <ul id="toc-desktop">
+        <li><a href="#sec-0">0. Executive Summary</a></li>
+        <li><a href="#sec-1">1. Blind-Teacher Mismatch</a></li>
+        <li><a href="#sec-2">2. Three Core Invariants</a></li>
+        <li class="sub"><a href="#sec-2-1">2.1 Privileged PMI</a></li>
+        <li class="sub"><a href="#sec-2-2">2.2 Zero-Mean Conservation</a></li>
+        <li class="sub"><a href="#sec-2-3">2.3 Sign Preservation</a></li>
+        <li><a href="#sec-3">3. Why It Matters for RWKV</a></li>
+        <li><a href="#sec-4">4. Open-Source Operator</a></li>
+        <li><a href="#sec-5">5. Scope &amp; Roadmap</a></li>
+        <li><a href="#sec-cite">Citation</a></li>
+      </ul>
+    </aside>
+
+    <main>
+      <div class="hero-meta">
+        <span class="pill accent">Design Note &amp; Operator Preview</span>
+        <span class="pill">Published: 2026-12-28</span>
+        <span class="pill">RWKV Long-Horizon Post-Training</span>
+      </div>
+
+      <h1>RWKV-AnchorOPD: Outcome-Anchored, Sign-Preserving Privileged On-Policy Distillation</h1>
+
+      <div class="callout warn">
+        <strong>Scope Notice:</strong> This note shares only the core problem diagnosis, mathematical invariants, and already-merged open-source training operator interface of <code>RWKV-AnchorOPD</code>. <strong>Specific model recipes, data engineering details, and final benchmark tables are intentionally omitted.</strong> End-to-end validation is ongoing; a full technical report and complete evaluations will be published once all open questions are thoroughly resolved.
+      </div>
+
+      <h2 id="sec-0">0. Executive Summary</h2>
+      <p>
+        Assigning accurate and stable token-level credit across multi-step, long-horizon verifiable tasks (such as complex code edits, multi-turn environment interaction, and iterative self-correction) faces a sharp trade-off:
+      </p>
+      <ul>
+        <li><strong>Outcome-only sparse signals are too coarse</strong>: A trajectory of dozens of turns and thousands of tokens gets one terminal scalar. Spreading that flat scalar uniformly gives pivotal turning points the same weight as routine scaffolding, causing high gradient variance.</li>
+        <li><strong>Blind on-policy teacher distillation is systematically biased</strong>: When a stronger teacher scores student trajectories without access to the verified outcome or reference solution, its log-probabilities reflect its own stylistic priors rather than correctness—inducing directional drift and local sign flips.</li>
+      </ul>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-num">Invariant 01</div>
+          <h4>Privileged PMI Debiasing</h4>
+          <p>Contrast privileged vs. blind log-probabilities from the same teacher to cancel unconditioned style priors and isolate pure task-relevant information gain.</p>
+        </div>
+        <div class="card">
+          <div class="card-num">Invariant 02</div>
+          <h4>Role-Wise Zero-Mean</h4>
+          <p>Standardize and re-center strictly within each trajectory per semantic role, while locking structural tokens neutral so net trajectory mass is conserved.</p>
+        </div>
+        <div class="card">
+          <div class="card-num">Invariant 03</div>
+          <h4>Strict Sign Preservation</h4>
+          <p>Apply teacher feedback strictly as a bounded positive multiplier on the verified outer anchor: passes never turn negative, failures never turn positive.</p>
+        </div>
+      </div>
+
+      <h2 id="sec-1">1. Motivation: Why Blind On-Policy Distillation Backfires</h2>
+      <p>
+        Consider a multi-step trajectory &tau; = (x<sub>1</sub>, x<sub>2</sub>, &hellip;, x<sub>T</sub>) scored by an external verifier into an outcome anchor A<sup>out</sup> &isin; &#8477; (positive for passing, negative for failing). We seek token-level weights w<sub>t</sub> across t = 1, &hellip;, T.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Scheme</th>
+              <th>Granularity</th>
+              <th>Style-Bias Immunity</th>
+              <th>Sign Preservation</th>
+              <th>Mass Conservation</th>
+              <th>Primary Failure Mode</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Coarse Outcome-Only</strong><br><code>w_t = A_out</code></td>
+              <td>Coarse (flat)</td>
+              <td>Inherently immune</td>
+              <td>Strictly preserved</td>
+              <td>Inherently conserved</td>
+              <td>Pivotal turns and boilerplate get identical credit; noisy gradients</td>
+            </tr>
+            <tr>
+              <td><strong>Blind On-Policy Distillation</strong><br>raw <code>log P_T(x_t|h_t)</code></td>
+              <td>Fine (per-token)</td>
+              <td><strong>Fragile</strong></td>
+              <td><strong>Easily violated</strong></td>
+              <td><strong>Not conserved</strong></td>
+              <td>Teacher style overrides valid exploration; local sign flips &amp; drift</td>
+            </tr>
+            <tr>
+              <td><strong><code>RWKV-AnchorOPD</code></strong><br>Anchored Privileged PMI</td>
+              <td><strong>Fine (per-token)</strong></td>
+              <td><strong>Canceled via differencing</strong></td>
+              <td><strong>Strictly preserved</strong></td>
+              <td><strong>Zero-mean conserved</strong></td>
+              <td>Targeted at verifiable tasks where post-hoc context z exists</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Two Coupled Mechanisms of Blind-Teacher Mismatch</h3>
+      <ol>
+        <li><strong>Stylistic Priors Mask Correctness</strong>: Even when a student finds a fully verified solution, deviating from the teacher's phrasing or step ordering triggers low blind log-probability—penalizing working exploration in favor of surface mimicry.</li>
+        <li><strong>Sign Flips Corrupt the Verifiable Anchor</strong>: Under additive combinations (<code>w_t = A_out + &lambda;&middot;s_t</code>), a strong negative blind score can flip parts of a passing trajectory negative, while fluent wrong continuations on a failing trajectory can flip positive.</li>
+      </ol>
+
+      <h2 id="sec-2">2. Core Design: Three Mathematical Invariants</h2>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 880 260" width="100%" height="auto" role="img" aria-label="RWKV-AnchorOPD dataflow and mathematical invariants">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+            </marker>
+          </defs>
+          <rect x="16" y="34" width="166" height="58" rx="10" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+          <text x="99" y="58" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--fg)">Student (h_t, x_t)</text>
+          <text x="99" y="77" text-anchor="middle" font-size="11" fill="var(--fg-muted)">On-policy trajectory</text>
+
+          <rect x="16" y="114" width="166" height="50" rx="10" fill="var(--callout-bg)" stroke="#2563eb" stroke-width="1.4"/>
+          <text x="99" y="137" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">Privileged Context z</text>
+          <text x="99" y="154" text-anchor="middle" font-size="10.8" fill="var(--fg-muted)">Post-hoc verified info</text>
+
+          <rect x="16" y="190" width="166" height="54" rx="10" fill="var(--ok-bg)" stroke="#059669" stroke-width="1.4"/>
+          <text x="99" y="213" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--fg)">Outcome Anchor A_out</text>
+          <text x="99" y="232" text-anchor="middle" font-size="10.8" fill="var(--fg-muted)">Pass &gt; 0 / Fail &lt; 0</text>
+
+          <rect x="226" y="22" width="186" height="52" rx="10" fill="var(--surface)" stroke="#2563eb" stroke-width="1.4"/>
+          <text x="319" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">Privileged Teacher</text>
+          <text x="319" y="63" text-anchor="middle" font-size="11.2" fill="var(--fg-muted)">log P_T(x_t | h_t, z)</text>
+
+          <rect x="226" y="92" width="186" height="52" rx="10" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+          <text x="319" y="115" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">Blind Teacher</text>
+          <text x="319" y="133" text-anchor="middle" font-size="11.2" fill="var(--fg-muted)">log P_T(x_t | h_t)</text>
+
+          <rect x="454" y="40" width="182" height="86" rx="10" fill="var(--callout-bg)" stroke="#2563eb" stroke-width="1.5"/>
+          <text x="545" y="64" text-anchor="middle" font-size="12.2" font-weight="700" fill="var(--fg)">1. PMI + 2. Zero-Mean</text>
+          <text x="545" y="84" text-anchor="middle" font-size="11.2" fill="var(--fg-muted)">PMI_t = log P_priv - log P_blind</text>
+          <text x="545" y="103" text-anchor="middle" font-size="10.8" fill="var(--fg-muted)">Per-episode role re-center (Σz̄ = 0)</text>
+          <text x="545" y="119" text-anchor="middle" font-size="10.6" fill="var(--fg-muted)">Structural tokens neutral (m_t = 1)</text>
+
+          <rect x="678" y="84" width="186" height="122" rx="12" fill="var(--surface)" stroke="#059669" stroke-width="1.8"/>
+          <text x="771" y="110" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--fg)">3. Sign-Preserving Mod</text>
+          <text x="771" y="132" text-anchor="middle" font-size="11.4" fill="var(--fg)">m_t = clip(1 ± λ·z̄_t, α_min, α_max)</text>
+          <text x="771" y="156" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2563eb">w_t = m_t · A_out</text>
+          <text x="771" y="178" text-anchor="middle" font-size="10.8" fill="var(--fg-muted)">sign(w_t) ≡ sign(A_out)</text>
+          <text x="771" y="195" text-anchor="middle" font-size="10.8" fill="var(--fg-muted)">Exact baseline at λ = 0</text>
+
+          <line x1="182" y1="54" x2="224" y2="46" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <line x1="182" y1="74" x2="224" y2="112" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <line x1="182" y1="136" x2="224" y2="62" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+          <line x1="412" y1="48" x2="452" y2="70" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <line x1="412" y1="118" x2="452" y2="96" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <line x1="636" y1="84" x2="676" y2="122" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <path d="M 182 217 L 630 217 L 676 176" fill="none" stroke="#059669" stroke-width="1.6" marker-end="url(#arrow)"/>
+        </svg>
+        <div class="diagram-caption">Figure 1: RWKV-AnchorOPD signal flow—privileged differencing cancels teacher style bias, within-episode zero-mean conserves gradient mass, and bounded multiplicative modulation strictly preserves terminal sign.</div>
+      </div>
+
+      <h3 id="sec-2-1">2.1 Invariant 1 — Privileged Differential Debiasing (Privileged PMI)</h3>
+      <p>
+        Given the same teacher T, prefix h<sub>t</sub>, and post-hoc privileged context z, we take the pointwise mutual information shift induced by revealing z rather than raw teacher log-probabilities:
+      </p>
+      <div class="math-block">
+        PMI<sub>t</sub> = log P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>, z) &minus; log P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>)
+        <span class="math-sub">Symmetrically bounded against outliers: p&#770;<sub>t</sub> = clip(PMI<sub>t</sub>, &minus;c<sub>pmi</sub>, +c<sub>pmi</sub>)</span>
+      </div>
+      <ul>
+        <li><strong>Routine prose &amp; templates</strong>: Revealing z leaves probability nearly unchanged (PMI<sub>t</sub> &approx; 0), naturally canceling the teacher's unconditioned style prior;</li>
+        <li><strong>Pivotal correct steps</strong>: Knowing z boosts teacher confidence (PMI<sub>t</sub> &gt; 0);</li>
+        <li><strong>Off-track mistakes</strong>: Knowing z lowers teacher confidence (PMI<sub>t</sub> &lt; 0).</li>
+      </ul>
+
+      <h3 id="sec-2-2">2.2 Invariant 2 — Within-Trajectory Role-Wise Zero-Mean Conservation</h3>
+      <p>
+        Normalization is computed strictly inside each full trajectory (re-aggregating segmented episodes via a shared <code>episode_id</code>), separating semantic roles from structural tokens:
+      </p>
+      <ul>
+        <li><strong>Structural Neutrality (<code>token_class = 0</code>)</strong>: Delimiters and protocol wrappers stay locked at m<sub>t</sub> &equiv; 1 so teacher noise never contaminates formatting syntax;</li>
+        <li><strong>Role-Wise Standardization + Post-Clip Re-Centering</strong>: Each active semantic group S<sub>c</sub> is standardized with a protected floor &sigma;&#771;<sub>c</sub> = max(&sigma;<sub>c</sub>, &sigma;<sub>min</sub>), clipped to [&minus;z<sub>clip</sub>, +z<sub>clip</sub>], and re-centered inside S<sub>c</sub>:</li>
+      </ul>
+      <div class="math-block">
+        z&#771;<sub>t</sub> = clip((p&#770;<sub>t</sub> &minus; &mu;<sub>c</sub>) / &sigma;&#771;<sub>c</sub>, &minus;z<sub>clip</sub>, +z<sub>clip</sub>), &emsp; z&#772;<sub>t</sub> = z&#771;<sub>t</sub> &minus; (1 / |S<sub>c</sub>|) &Sigma;<sub>j &isin; S<sub>c</sub></sub> z&#771;<sub>j</sub>
+        <span class="math-sub">Guarantees exact &Sigma;<sub>t &isin; S<sub>c</sub></sub> z&#772;<sub>t</sub> = 0 even under heavily skewed inputs that saturate &plusmn;z<sub>clip</sub></span>
+      </div>
+
+      <h3 id="sec-2-3">2.3 Invariant 3 — Outcome-Anchored Sign-Preserving Modulation</h3>
+      <p>
+        The zero-mean signal z&#772;<sub>t</sub> scales the verified outer outcome anchor A<sup>out</sup> through a strictly positive bounded multiplier with symmetric sign inversion on failures (0 &lt; &alpha;<sub>min</sub> &le; 1 &le; &alpha;<sub>max</sub>, &lambda; &ge; 0):
+      </p>
+      <div class="math-block">
+        m<sub>t</sub> = clip(1 + sgn(A<sup>out</sup>) &middot; &lambda; &middot; z&#772;<sub>t</sub>, &alpha;<sub>min</sub>, &alpha;<sub>max</sub>), &emsp; w<sub>t</sub> = m<sub>t</sub> &middot; A<sup>out</sup>
+        <span class="math-sub">Neutral positions or A<sup>out</sup> = 0 always take m<sub>t</sub> = 1</span>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Terminal Outcome</th>
+              <th>Token Privileged PMI</th>
+              <th>Multiplier m<sub>t</sub></th>
+              <th>Optimization Effect</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Passing</strong> (A<sup>out</sup> &gt; 0)</td>
+              <td>High PMI (z&#772;<sub>t</sub> &gt; 0, decisive step)</td>
+              <td><code>(1, &alpha;_max]</code></td>
+              <td><strong>Amplifies positive weighting</strong> on key correct decisions</td>
+            </tr>
+            <tr>
+              <td><strong>Passing</strong> (A<sup>out</sup> &gt; 0)</td>
+              <td>Low PMI (z&#772;<sub>t</sub> &lt; 0, detour / boilerplate)</td>
+              <td><code>[&alpha;_min, 1)</code></td>
+              <td><strong>Down-weights</strong> while staying strictly positive</td>
+            </tr>
+            <tr>
+              <td><strong>Failing</strong> (A<sup>out</sup> &lt; 0)</td>
+              <td>Low PMI (z&#772;<sub>t</sub> &lt; 0, root-cause error)</td>
+              <td><code>(1, &alpha;_max]</code></td>
+              <td><strong>Focuses suppression</strong> on error-inducing decisions</td>
+            </tr>
+            <tr>
+              <td><strong>Failing</strong> (A<sup>out</sup> &lt; 0)</td>
+              <td>High PMI (z&#772;<sub>t</sub> &gt; 0, locally sound step)</td>
+              <td><code>[&alpha;_min, 1)</code></td>
+              <td><strong>Spares sound steps</strong> without ever flipping positive</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout ok">
+        <strong>Four Hard Mathematical Guarantees:</strong>
+        (1) <strong>Zero Sign Violations</strong>: &alpha;<sub>min</sub> &gt; 0 ensures sign(w<sub>t</sub>) &equiv; sign(A<sup>out</sup>) everywhere;
+        (2) <strong>Mass Conservation</strong>: unclamped trajectory weight sum matches the baseline exactly;
+        (3) <strong>Exact Identity Reduction</strong>: &lambda; = 0 reduces bit-for-bit to the unmodulated anchor;
+        (4) <strong>Bounded Robustness</strong>: double clipping prevents outlier teacher scores from destabilizing gradients.
+      </div>
+
+      <h2 id="sec-3">3. Why These Invariants Matter Especially for RWKV</h2>
+      <p>
+        Linear-state recurrent models such as RWKV carry long-horizon memory through a fixed-size evolving hidden state rather than an unbounded KV cache. In long multi-step post-training, two effects make clean credit assignment especially vital:
+      </p>
+      <ul>
+        <li><strong>Recurrent accumulation of nonzero drift</strong>: Gradients from later steps flow continuously backward through the recurrent state into earlier context; uncalibrated or style-biased teacher signals compound across time and perturb recurrent memory dynamics.</li>
+        <li><strong>Higher sensitivity to format corruption</strong>: Multi-step workflows depend on crisp structural transitions and stopping boundaries; leaking noisy distillation variance into structural tokens risks format instability.</li>
+      </ul>
+      <p>
+        Restricting teacher feedback to <strong>debiased, role-isolated, zero-mean, sign-preserving redistribution</strong> injects dense directionality while safeguarding recurrent state stability.
+      </p>
+
+      <h2 id="sec-4">4. Open-Source Training Operator (<code>rwkv_lightning_cuda</code> PR #101)</h2>
+      <p>
+        The backend-agnostic C++ implementation is merged into
+        <a href="https://github.com/Alic-Li/rwkv_lightning_cuda/pull/101" target="_blank" rel="noopener">Alic-Li/rwkv_lightning_cuda#101</a>
+        (passing cross-platform Linux/Windows CUDA CI):
+      </p>
+      <ul>
+        <li><strong>Core Header</strong>: <code>include/rwkv/bf16_training/anchor_opd.hpp</code>, wired into both online server training (<code>POST /v1/train</code>, <code>/health</code>) and offline dataset trainers;</li>
+        <li><strong>Public Fields</strong>: Supports <code>teacher_pmi</code> or paired <code>teacher_priv_logprobs</code> + <code>teacher_blind_logprobs</code> (with <code>null</code> for neutral tokens), optional <code>token_classes</code> (<code>0</code>/<code>null</code> neutral), and <code>episode_id</code> for cross-segment aggregation;</li>
+        <li><strong>Live Telemetry</strong>: Exposes <code>active_tokens</code>, <code>neutral_tokens</code>, <code>max_zero_mean_residual</code>, <code>sign_violations</code>, <code>mean_factor</code>, clamp fractions, and <code>pass_minus_fail_pmi</code>;</li>
+        <li><strong>Unit &amp; HTTP Tests</strong>: <code>test/training/anchor_opd_test.cpp</code> and accompanying HTTP tests enforce <code>sign_violations == 0</code>, machine-precision zero-mean residuals (&lt; 10<sup>&minus;12</sup>), neutral immutability, multi-segment episode grouping, and exact &lambda; = 0 identity under adversarial skewed inputs.</li>
+      </ul>
+
+      <h2 id="sec-5">5. Scope &amp; Roadmap to Full Release</h2>
+      <p>
+        We intentionally release this <strong>Design Note &amp; Operator Preview</strong> ahead of preliminary numbers so that our full technical report is backed by thoroughly resolved engineering and reproducible benchmark gains. Planned gates for the full release:
+      </p>
+      <ul class="roadmap">
+        <li><strong>Consistent Public Benchmark Gains</strong>: Joint improvements across task completion, aggregate score, and long-horizon stability under transparent protocols;</li>
+        <li><strong>General Capability Retention</strong>: Verified preservation of core language, coding, and long-context capabilities;</li>
+        <li><strong>Controlled Ablation Curves</strong>: Matched comparisons of Outcome-Only vs. Blind Distillation vs. <code>RWKV-AnchorOPD</code>;</li>
+        <li><strong>Finalized Release Materials</strong>: Comprehensive technical report and verified artifacts once all open questions converge.</li>
+      </ul>
+
+      <h2 id="sec-cite">Citation</h2>
+      <pre><code>@misc{rwkv_anchor_opd_2026,
+  title  = {RWKV-AnchorOPD: Outcome-Anchored, Sign-Preserving Privileged On-Policy Distillation for Long-Horizon Verifiable Tasks},
+  author = {w1c2j3},
+  year   = {2026},
+  month  = dec,
+  url    = {https://github.com/w1c2j3/rwkv-anchor-opd-notes}
+}</code></pre>
+
+      <footer>
+        <span>RWKV-AnchorOPD Design Note · 2026-12-28</span>
+        <span>
+          <a href="./index.html">中文版</a> ·
+          <a href="https://github.com/Alic-Li/rwkv_lightning_cuda/pull/101" target="_blank" rel="noopener">Lightning PR #101</a> ·
+          <a href="https://github.com/w1c2j3/rwkv-anchor-opd-notes" target="_blank" rel="noopener">GitHub Repository</a> ·
+          <a href="#">Back to Top ↑</a>
+        </span>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const btn = document.getElementById("theme-toggle");
+      const saved = localStorage.getItem("theme");
+      const preferDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const apply = t => {
+        root.setAttribute("data-theme", t);
+        btn.textContent = t === "dark" ? "Light Mode" : "Dark Mode";
+      };
+      apply(saved || (preferDark ? "dark" : "light"));
+      btn.addEventListener("click", () => {
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        localStorage.setItem("theme", next);
+        apply(next);
+      });
+
+      const links = Array.from(document.querySelectorAll("#toc-desktop a"));
+      const headings = links.map(a => document.getElementById(a.getAttribute("href").slice(1))).filter(Boolean);
+      const obs = new IntersectionObserver(entries => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            links.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + e.target.id));
+          }
+        }
+      }, { rootMargin: "-76px 0px -70% 0px", threshold: 0 });
+      headings.forEach(h => obs.observe(h));
+    })();
+  </script>
+</body>
+</html>

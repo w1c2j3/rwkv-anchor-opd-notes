@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you reference RWKV-AnchorOPD or its design note, please cite it as below."
+title: "RWKV-AnchorOPD: Outcome-Anchored, Sign-Preserving Privileged On-Policy Distillation for Long-Horizon Verifiable Tasks"
+type: report
+authors:
+  - alias: "w1c2j3"
+date-released: "2026-12-28"
+url: "https://w1c2j3.github.io/rwkv-anchor-opd-notes/"
+repository-code: "https://github.com/w1c2j3/rwkv-anchor-opd-notes"
+license: CC-BY-4.0

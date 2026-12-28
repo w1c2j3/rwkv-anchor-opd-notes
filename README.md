@@ -1,8 +1,9 @@
 # RWKV-AnchorOPD：面向长程可验证任务的结果锚定、保号特权在线蒸馏
 
+> **语言 / Language**：**中文** | [English](./README.en.md)  
 > **发布日期**：2026-12-28  
 > **文章性质**：Design Note & Open-Source Operator Preview（方法思想与开源底层算子预告）  
-> **在线阅读**：[https://w1c2j3.github.io/rwkv-anchor-opd-notes/](https://w1c2j3.github.io/rwkv-anchor-opd-notes/)  
+> **在线阅读**：[中文网页版](https://w1c2j3.github.io/rwkv-anchor-opd-notes/) | [English Web Version](https://w1c2j3.github.io/rwkv-anchor-opd-notes/en.html)  
 > **开源算子**：[Alic-Li/rwkv_lightning_cuda#101](https://github.com/Alic-Li/rwkv_lightning_cuda/pull/101)（已合入主线）  
 > **适用边界声明**：本文仅分享 `RWKV-AnchorOPD` 的核心问题诊断、数学设计原则与已开源的底层训练算子接口，**暂不公布具体模型配方、数据工程细节或最终基准榜单**。相关系统验证仍在持续迭代中，待所有关键问题彻底收敛并取得稳健、可复现的完整成果后，再正式发布完整技术报告与评测结果。
 
@@ -176,6 +177,20 @@ $$w_t = m_t \cdot A^{\text{out}}, \qquad \text{其中 } 0 < \alpha_{\min} \le 1 
 - [ ] **可复现材料整理**：待方案完全定型后，再视情况同步发布完整实验报告与验证产物。
 
 ---
+
+## 引用（Citation）
+
+如果你在研究或工程中参考了 `RWKV-AnchorOPD` 的设计思想或开源算子，欢迎引用：
+
+```bibtex
+@misc{rwkv_anchor_opd_2026,
+  title  = {RWKV-AnchorOPD: Outcome-Anchored, Sign-Preserving Privileged On-Policy Distillation for Long-Horizon Verifiable Tasks},
+  author = {w1c2j3},
+  year   = {2026},
+  month  = dec,
+  url    = {https://github.com/w1c2j3/rwkv-anchor-opd-notes}
+}
+```
 
 ## 参考与链接
 
