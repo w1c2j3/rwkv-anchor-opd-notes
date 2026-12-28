@@ -368,21 +368,21 @@
         <li class="sub"><a href="#sec-2-3">2.3 结果锚定与严格保号</a></li>
         <li><a href="#sec-3">3. 为何对 RWKV 尤为关键</a></li>
         <li><a href="#sec-4">4. 开源底层算子落地</a></li>
-        <li><a href="#sec-5">5. 边界声明与公开路线图</a></li>
+        <li><a href="#sec-5">5. 持续迭代方向</a></li>
       </ul>
     </aside>
 
     <main>
       <div class="hero-meta">
-        <span class="pill accent">Design Note &amp; Operator Preview</span>
+        <span class="pill accent">面向 RWKV 架构的专项研究</span>
         <span class="pill">发布日期：2026-12-28</span>
-        <span class="pill">RWKV 长程后训练方法研究</span>
+        <span class="pill">RWKV 长程后训练方法</span>
       </div>
 
       <h1>RWKV-AnchorOPD：面向长程可验证任务的结果锚定、保号特权在线蒸馏</h1>
 
-      <div class="callout warn">
-        <strong>发布边界说明：</strong>本文只公开 <code>RWKV-AnchorOPD</code> 的核心问题诊断、数学不变量设计以及已合入开源 <code>rwkv_lightning_cuda</code> 主线的底层训练算子接口，<strong>暂不包含具体模型配方、数据工程细节或最终基准榜单</strong>。相关系统验证仍在持续打磨，待全部关键问题彻底收敛并取得稳健、可复现的完整成果后，再发布正式技术报告与评测结果。
+      <div class="callout">
+        <strong>研究对象与范围：</strong>本研究专门针对 <strong>RWKV 线性状态循环架构</strong>在长程可验证任务上的后训练信用分配问题展开。本文介绍 <code>RWKV-AnchorOPD</code> 的核心问题诊断、三条数学不变量以及已合入开源 <code>rwkv_lightning_cuda</code> 主线的底层训练算子接口，相关系统验证与工程打磨仍在持续迭代中。
       </div>
 
       <h2 id="sec-0">0. 一页核心摘要（Executive Summary）</h2>
@@ -630,15 +630,15 @@
         <li><strong>自动化单测守护</strong>：<code>test/training/anchor_opd_test.cpp</code> 及配套 HTTP 端到端测试对极端偏态压力输入下的 <code>sign_violations == 0</code>、机器精度零均值残差（&lt; 10<sup>&minus;12</sup>）、中性位恒等不变、跨分段聚合与 &lambda; = 0 精确退化全部执行硬断言。</li>
       </ul>
 
-      <h2 id="sec-5">5. 当前边界与后续公开计划（Roadmap）</h2>
+      <h2 id="sec-5">5. 持续迭代方向（Ongoing Iteration）</h2>
       <p>
-        我们选择在此时先公开<strong>核心方法思想与底层开源算子</strong>，而非仓促晒出阶段性中间榜单，是因为我们更希望在所有工程与泛化边界问题彻底打透之后，再拿出经得起复现检验的完整成果。下一阶段正式技术报告（Full Release）的发布门槛包括：
+        围绕 <strong>RWKV</strong> 在长程可验证任务上的后训练稳定性与能力上限，我们正持续推进以下方向的系统迭代：
       </p>
       <ul class="roadmap">
-        <li><strong>全维度公开基准稳健突破</strong>：在统一透明协议下同时验证任务通过率、综合得分与长程执行稳定性；</li>
-        <li><strong>通用能力留存审计</strong>：确保定向后训练不以牺牲通用语言、代码与长上下文基础能力为代价；</li>
-        <li><strong>系统对照与敏感性消融</strong>：完整呈现“纯结果基线 vs 盲态教师蒸馏 vs <code>RWKV-AnchorOPD</code>”的同口径对比曲线与边界分析；</li>
-        <li><strong>完整复现材料整理</strong>：待所有问题彻底收敛、成果扎实后，发布正式报告与对应验证产物。</li>
+        <li><strong>全维度公开基准验证</strong>：在统一透明协议下持续优化并验证任务通过率、综合得分与长程执行稳定性；</li>
+        <li><strong>通用能力留存验证</strong>：确保面向长程任务的后训练不以牺牲 RWKV 的基础语言、代码与长上下文通用能力为代价；</li>
+        <li><strong>系统对照与敏感性消融</strong>：在同口径条件下完善“纯结果基线 vs 盲态蒸馏 vs <code>RWKV-AnchorOPD</code>”的对照曲线与超参边界分析；</li>
+        <li><strong>长程状态动力学深化</strong>：进一步研究细粒度信用重分配与 RWKV 线性递归状态记忆之间的耦合规律。</li>
       </ul>
 
       <footer>

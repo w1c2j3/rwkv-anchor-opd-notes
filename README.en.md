@@ -2,10 +2,10 @@
 
 > **Language**: [中文](./README.md) | **English**  
 > **Published**: 2026-12-28  
-> **Document Type**: Design Note & Open-Source Operator Preview  
-> **Web Version**: [https://w1c2j3.github.io/rwkv-anchor-opd-notes/en.html](https://w1c2j3.github.io/rwkv-anchor-opd-notes/en.html)  
+> **Research Focus**: **RWKV Architecture** (Post-training for long-horizon verifiable tasks)  
+> **Web Version**: [中文网页版](https://w1c2j3.github.io/rwkv-anchor-opd-notes/) | [English Web Version](https://w1c2j3.github.io/rwkv-anchor-opd-notes/en.html)  
 > **Open-Source Operator**: [Alic-Li/rwkv_lightning_cuda#101](https://github.com/Alic-Li/rwkv_lightning_cuda/pull/101) (Merged to `main`)  
-> **Scope Notice**: This note presents only the core problem diagnosis, mathematical invariants, and open-source training operator interface of `RWKV-AnchorOPD`. **Specific model recipes, data engineering details, and final benchmark tables are intentionally omitted.** Comprehensive validation is still underway; a full technical report and complete benchmark evaluations will be released once all remaining issues are thoroughly resolved and results are solid and reproducible.
+> **Research Scope**: This work is conducted specifically for the **RWKV linear-state recurrent architecture** on long-horizon verifiable post-training tasks. This note introduces the core problem diagnosis, mathematical invariants, and merged open-source training operator of `RWKV-AnchorOPD`; systematic validation and engineering iteration remain ongoing.
 
 ---
 
@@ -155,16 +155,14 @@ In our current mechanism checks and controlled diagnostics:
 
 ---
 
-## 5. Why a Design Note First? Roadmap to Full Release
+## 5. Ongoing Iteration
 
-We intentionally publish the **core design and open-source operator** first rather than rushing out preliminary leaderboard numbers. Proving that an algorithm is mathematically sound is only the first step; delivering an uncompromising, reproducible benchmark breakthrough requires resolving end-to-end scaling, data-loop, and generalization edge cases cleanly.
+Focused specifically on strengthening **RWKV** on long-horizon verifiable tasks, our ongoing iteration targets the following areas:
 
-Our planned **Full Technical Report** will be released once all of the following gates are thoroughly satisfied:
-
-- [ ] **Consistent Gains Across Public Benchmarks**: Verified improvements jointly covering task completion, aggregate score, and long-horizon execution stability under transparent protocols;
-- [ ] **General Capability Retention**: Confirmed preservation of general language, coding, and long-context foundations without regression;
-- [ ] **Controlled System Ablations**: Side-by-side curves comparing Outcome-Only Baseline vs. Blind Distillation vs. `RWKV-AnchorOPD` under identical budgets;
-- [ ] **Reproducible Release Package**: Complete technical report and finalized artifacts once every open question has converged.
+- [ ] **Comprehensive Public Benchmark Validation**: Continuously refining and verifying task completion, aggregate score, and long-horizon execution stability under transparent protocols;
+- [ ] **General Capability Retention**: Ensuring targeted post-training preserves RWKV's foundational language, coding, and long-context capabilities;
+- [ ] **Controlled System Ablations**: Completing matched comparisons of Outcome-Only Baseline vs. Blind Distillation vs. `RWKV-AnchorOPD` and sensitivity boundary studies;
+- [ ] **Recurrent State Dynamics**: Deepening the study of how token-level credit redistribution interacts with RWKV's linear recurrent memory dynamics over long horizons.
 
 ---
 

@@ -378,22 +378,22 @@
         <li class="sub"><a href="#sec-2-3">2.3 Sign Preservation</a></li>
         <li><a href="#sec-3">3. Why It Matters for RWKV</a></li>
         <li><a href="#sec-4">4. Open-Source Operator</a></li>
-        <li><a href="#sec-5">5. Scope &amp; Roadmap</a></li>
+        <li><a href="#sec-5">5. Ongoing Iteration</a></li>
         <li><a href="#sec-cite">Citation</a></li>
       </ul>
     </aside>
 
     <main>
       <div class="hero-meta">
-        <span class="pill accent">Design Note &amp; Operator Preview</span>
+        <span class="pill accent">RWKV Architecture Research</span>
         <span class="pill">Published: 2026-12-28</span>
         <span class="pill">RWKV Long-Horizon Post-Training</span>
       </div>
 
       <h1>RWKV-AnchorOPD: Outcome-Anchored, Sign-Preserving Privileged On-Policy Distillation</h1>
 
-      <div class="callout warn">
-        <strong>Scope Notice:</strong> This note shares only the core problem diagnosis, mathematical invariants, and already-merged open-source training operator interface of <code>RWKV-AnchorOPD</code>. <strong>Specific model recipes, data engineering details, and final benchmark tables are intentionally omitted.</strong> End-to-end validation is ongoing; a full technical report and complete evaluations will be published once all open questions are thoroughly resolved.
+      <div class="callout">
+        <strong>Research Focus:</strong> This research is conducted specifically for the <strong>RWKV linear-state recurrent architecture</strong> on long-horizon verifiable post-training tasks. This note presents the core problem diagnosis, mathematical invariants, and merged open-source training operator of <code>RWKV-AnchorOPD</code>, while systematic validation and iteration continue.
       </div>
 
       <h2 id="sec-0">0. Executive Summary</h2>
@@ -636,15 +636,15 @@
         <li><strong>Unit &amp; HTTP Tests</strong>: <code>test/training/anchor_opd_test.cpp</code> and accompanying HTTP tests enforce <code>sign_violations == 0</code>, machine-precision zero-mean residuals (&lt; 10<sup>&minus;12</sup>), neutral immutability, multi-segment episode grouping, and exact &lambda; = 0 identity under adversarial skewed inputs.</li>
       </ul>
 
-      <h2 id="sec-5">5. Scope &amp; Roadmap to Full Release</h2>
+      <h2 id="sec-5">5. Ongoing Iteration</h2>
       <p>
-        We intentionally release this <strong>Design Note &amp; Operator Preview</strong> ahead of preliminary numbers so that our full technical report is backed by thoroughly resolved engineering and reproducible benchmark gains. Planned gates for the full release:
+        Focused specifically on strengthening <strong>RWKV</strong> for long-horizon verifiable tasks, our ongoing iteration covers:
       </p>
       <ul class="roadmap">
-        <li><strong>Consistent Public Benchmark Gains</strong>: Joint improvements across task completion, aggregate score, and long-horizon stability under transparent protocols;</li>
-        <li><strong>General Capability Retention</strong>: Verified preservation of core language, coding, and long-context capabilities;</li>
-        <li><strong>Controlled Ablation Curves</strong>: Matched comparisons of Outcome-Only vs. Blind Distillation vs. <code>RWKV-AnchorOPD</code>;</li>
-        <li><strong>Finalized Release Materials</strong>: Comprehensive technical report and verified artifacts once all open questions converge.</li>
+        <li><strong>Comprehensive Public Benchmark Validation</strong>: Continuously refining and verifying task completion, aggregate score, and long-horizon stability under transparent protocols;</li>
+        <li><strong>General Capability Retention</strong>: Ensuring targeted post-training preserves RWKV's foundational language, coding, and long-context capabilities;</li>
+        <li><strong>Controlled Ablation Studies</strong>: Completing matched comparisons of Outcome-Only vs. Blind Distillation vs. <code>RWKV-AnchorOPD</code> and boundary analyses;</li>
+        <li><strong>Recurrent State Dynamics</strong>: Deepening the study of how token-level credit redistribution interacts with RWKV's linear recurrent memory dynamics over long horizons.</li>
       </ul>
 
       <h2 id="sec-cite">Citation</h2>
