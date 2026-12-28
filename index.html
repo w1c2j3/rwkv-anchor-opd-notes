@@ -527,11 +527,18 @@
         给定同一教师模型 T、学生前缀 h<sub>t</sub> 以及仅在事后可见的参考上下文 z，我们放弃教师的绝对概率，转而计算教师在引入 z 前后的逐点条件对数概率增量：
       </p>
       <div class="math-block">
-        PMI<sub>t</sub> = log P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>, z) &minus; log P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>)
-        <span class="math-sub">对原始信号施加对称截断：p&#770;<sub>t</sub> = clip(PMI<sub>t</sub>, &minus;c<sub>pmi</sub>, +c<sub>pmi</sub>)</span>
+        PMI<sub>t</sub> = log [ P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>, z) / P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>) ] &equiv; log [ P<sub>T</sub>(z | h<sub>t</sub>, x<sub>t</sub>) / P<sub>T</sub>(z | h<sub>t</sub>) ] = &Phi;<sub>T</sub>(h<sub>t+1</sub>) &minus; &Phi;<sub>T</sub>(h<sub>t</sub>)
+        <span class="math-sub">由贝叶斯条件概率恒等式直接导出，并对原始信号施加对称截断：p&#770;<sub>t</sub> = clip(PMI<sub>t</sub>, &minus;c<sub>pmi</sub>, +c<sub>pmi</sub>)</span>
+      </div>
+      <div class="callout">
+        <strong>关键澄清：学生在学什么？为何跨架构蒸馏要刻意消去盲态模仿项？</strong>
+        <ul>
+          <li><strong>贝叶斯等价（隐式过程势能差分）</strong>：上式右端表明，虽然左端只需教师两次前向即可高效算得，但它在数学上严格等价于衡量<strong>「学生自己生成的这一步 x<sub>t</sub>，让整条轨迹通向可验证目标 z 的后验概率提升了多少」</strong>。教师仅充当零样本隐式过程价值函数 &Phi;<sub>T</sub>(h<sub>t</sub>) = log P<sub>T</sub>(z | h<sub>t</sub>)；在策略轨迹 (h<sub>t</sub>, x<sub>t</sub>) ~ &pi;<sub>&theta;</sub>、结果锚点 A<sup>out</sup> 与梯度更新 &nabla;<sub>&theta;</sub> log &pi;<sub>&theta;</sub>(x<sub>t</sub> | h<sub>t</sub>) 均严格作用在学生自身策略上。</li>
+          <li><strong>为何刻意消去盲态师生模仿项</strong>：将一般特权蒸馏信号分解为「盲态师生差异项 log[P<sub>T</sub>(x<sub>t</sub>|h<sub>t</sub>)/&pi;<sub>&theta;</sub>(x<sub>t</sub>|h<sub>t</sub>)] + 特权信息增量项 PMI<sub>t</sub>」可知：在同模型自蒸馏中第一项天然为零，而<strong>恰恰在跨架构场景（RWKV 学生 + 异构强教师）下，第一项高度混杂词表粒度、概率标定与文风先验，是盲态错配的主要噪声源</strong>。因此 <code>RWKV-AnchorOPD</code> 刻意投影掉第一项，只保留对风格与架构差异高度鲁棒的净信息增益 PMI<sub>t</sub>。</li>
+        </ul>
       </div>
       <ul>
-        <li><strong>常规语言与模板 token</strong>：是否提供 z 几乎不改变教师概率，PMI<sub>t</sub> &approx; 0，<strong>教师固有风格先验被自然抵消</strong>；</li>
+        <li><strong>常规语言与模板 token</strong>：是否提供 z 几乎不改变教师概率，PMI<sub>t</sub> &approx; 0，教师固有风格先验被自然抵消；</li>
         <li><strong>关键正确洞察 / 动作</strong>：得知 z 的教师显著提高对 x<sub>t</sub> 的置信度，PMI<sub>t</sub> &gt; 0；</li>
         <li><strong>偏航错误步骤</strong>：得知 z 的教师反而下调对 x<sub>t</sub> 的置信度，PMI<sub>t</sub> &lt; 0。</li>
       </ul>

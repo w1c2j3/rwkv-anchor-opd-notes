@@ -70,11 +70,24 @@ Given the same teacher $T$, the student's prefix $h_t$, and post-hoc privileged 
 
 $$\text{PMI}_t = \log P_T(x_t \mid h_t, z) - \log P_T(x_t \mid h_t)$$
 
-Information-theoretically, this measures **the net change in teacher confidence on token $x_t$ once the verified outcome context $z$ is known**:
+From a Bayesian and information-theoretic perspective, this difference carries two foundational properties:
 
-- **Routine prose and structural boilerplate**: Knowing $z$ barely alters teacher probability, so $\text{PMI}_t \approx 0$—**the teacher's unconditioned stylistic prior cancels out naturally**.
-- **Pivotal correct insights or actions**: Knowing $z$ raises confidence in $x_t$, yielding $\text{PMI}_t > 0$.
-- **Off-track or erroneous decisions**: Knowing $z$ lowers confidence in $x_t$, yielding $\text{PMI}_t < 0$.
+1. **Bayesian Equivalence — Implicit Process Potential Shaping (What is the student learning?)**  
+   By Bayes' rule, $P_T(x_t, z \mid h_t) = P_T(x_t \mid h_t, z)\,P_T(z \mid h_t) = P_T(z \mid h_t, x_t)\,P_T(x_t \mid h_t)$, which immediately yields the exact identity:
+
+   $$\text{PMI}_t = \log \frac{P_T(x_t \mid h_t, z)}{P_T(x_t \mid h_t)} \;\equiv\; \log \frac{P_T(z \mid h_t, x_t)}{P_T(z \mid h_t)} = \Phi_T(h_{t+1}) - \Phi_T(h_t)$$
+
+   where $\Phi_T(h_t) = \log P_T(z \mid h_t)$ is the teacher's posterior log-likelihood of reaching the verified target $z$ from prefix $h_t$. Although the left-hand side is computed cheaply with two forward passes of the teacher, it is mathematically identical to measuring **how much the student's own generated action $x_t$ moves the trajectory closer to vs. further from the verified outcome $z$**. The teacher acts purely as a **zero-shot implicit process value function**, while the trajectory $(h_t, x_t) \sim \pi_\theta$, the verified outcome anchor $A^{\text{out}}$, and the parameter update $\nabla_\theta \log \pi_\theta(x_t \mid h_t)$ all operate strictly on **the student's own on-policy distribution**.
+
+2. **Why Intentionally Drop the Blind Imitation Term in Cross-Architecture Distillation?**  
+   Decomposing a general privileged distillation signal gives:
+
+   $$\log \frac{P_T(x_t \mid h_t, z)}{\pi_\theta(x_t \mid h_t)} = \underbrace{\log \frac{P_T(x_t \mid h_t)}{\pi_\theta(x_t \mid h_t)}}_{\text{Blind imitation discrepancy}} + \underbrace{\log \frac{P_T(x_t \mid h_t, z)}{P_T(x_t \mid h_t)}}_{\text{Privileged information gain }(\text{PMI}_t)}$$
+
+   In self-distillation, the first term vanishes identically; however, **precisely in cross-architecture settings (such as an RWKV student paired with a stronger external teacher), the blind imitation term conflates tokenization granularity, calibration gaps, and stylistic priors—making it the primary source of blind-teacher mismatch**. `RWKV-AnchorOPD` deliberately projects out the first term and retains only $\text{PMI}_t$:
+   - **Routine prose and boilerplate**: Knowing $z$ barely changes teacher probability, so $\text{PMI}_t \approx 0$—unconditioned stylistic priors cancel out;
+   - **Pivotal correct insights or actions**: Knowing $z$ raises confidence in $x_t$, yielding $\text{PMI}_t > 0$;
+   - **Off-track or erroneous decisions**: Knowing $z$ lowers confidence in $x_t$, yielding $\text{PMI}_t < 0$.
 
 To keep extreme outlier tokens from dominating trajectory variance, raw values are symmetrically bounded:
 

@@ -533,8 +533,15 @@
         Given the same teacher T, prefix h<sub>t</sub>, and post-hoc privileged context z, we take the pointwise mutual information shift induced by revealing z rather than raw teacher log-probabilities:
       </p>
       <div class="math-block">
-        PMI<sub>t</sub> = log P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>, z) &minus; log P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>)
-        <span class="math-sub">Symmetrically bounded against outliers: p&#770;<sub>t</sub> = clip(PMI<sub>t</sub>, &minus;c<sub>pmi</sub>, +c<sub>pmi</sub>)</span>
+        PMI<sub>t</sub> = log [ P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>, z) / P<sub>T</sub>(x<sub>t</sub> | h<sub>t</sub>) ] &equiv; log [ P<sub>T</sub>(z | h<sub>t</sub>, x<sub>t</sub>) / P<sub>T</sub>(z | h<sub>t</sub>) ] = &Phi;<sub>T</sub>(h<sub>t+1</sub>) &minus; &Phi;<sub>T</sub>(h<sub>t</sub>)
+        <span class="math-sub">Exact Bayesian identity; raw values are symmetrically bounded: p&#770;<sub>t</sub> = clip(PMI<sub>t</sub>, &minus;c<sub>pmi</sub>, +c<sub>pmi</sub>)</span>
+      </div>
+      <div class="callout">
+        <strong>Key Clarification — What Is the Student Learning, and Why Drop the Blind Imitation Term?</strong>
+        <ul>
+          <li><strong>Bayesian Potential-Shaping Equivalence</strong>: While the left-hand side requires only two teacher forward passes, the exact identity on the right shows it measures <strong>how much the student's own token x<sub>t</sub> raises or lowers the posterior log-likelihood of reaching the verified target z</strong>. The teacher serves strictly as a zero-shot implicit process value function &Phi;<sub>T</sub>(h<sub>t</sub>) = log P<sub>T</sub>(z | h<sub>t</sub>), while the trajectory (h<sub>t</sub>, x<sub>t</sub>) ~ &pi;<sub>&theta;</sub>, outcome anchor A<sup>out</sup>, and gradient &nabla;<sub>&theta;</sub> log &pi;<sub>&theta;</sub>(x<sub>t</sub> | h<sub>t</sub>) all act on the student's own policy.</li>
+          <li><strong>Why Intentionally Remove the Blind Imitation Term Cross-Architecture</strong>: Decomposing privileged distillation yields <code>log[P_T(x_t|h_t)/&pi;_&theta;(x_t|h_t)] + PMI_t</code>. In self-distillation the first term vanishes automatically; <strong>precisely in cross-architecture distillation (RWKV student + external teacher), that blind imitation term conflates tokenization granularity, calibration gaps, and style priors</strong>. Projecting it out and retaining only PMI<sub>t</sub> eliminates blind-teacher mismatch at its source.</li>
+        </ul>
       </div>
       <ul>
         <li><strong>Routine prose &amp; templates</strong>: Revealing z leaves probability nearly unchanged (PMI<sub>t</sub> &approx; 0), naturally canceling the teacher's unconditioned style prior;</li>
